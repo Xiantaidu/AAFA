@@ -7,7 +7,7 @@ from unittest.mock import patch
 from aafa.synthetic_data import BASE, POOL, SEED, schedule
 from aafa.dataset import records
 from aafa.input_pipeline import audio_stream
-from aafa.robust_cli import edit_schedule
+from aafa.replay import edit_schedule
 from aafa.paired_model import supervision_loss
 
 
