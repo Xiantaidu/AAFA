@@ -8,6 +8,8 @@
 /.tools/
 /.cache/
 /docs/archive/
+/scripts/report_four_ideas_feasibility.py
+/scripts/summarize_alignment_search.py
 
 # Python caches, environments, and build products
 __pycache__/
