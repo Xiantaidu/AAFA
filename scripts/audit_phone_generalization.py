@@ -26,10 +26,6 @@ from aafa.inference_cli import runtime
 from aafa.phone_types import phone_type,frame_targets,CLASSES
 
 
-def sha(path):
-    with Path(path).open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
-
-
 def write(path,value):
     Path(path).write_text(json.dumps(value,ensure_ascii=False,allow_nan=False,indent=2),encoding='utf-8')
 
@@ -69,10 +65,10 @@ def main():
     records=[]
     for row in selected:
         records.append(dict(id=row['id'],recording_group=row['song'],audio=row['audio'],textgrid=row['textgrid'],
-            duration=row['duration'],audio_sha256=sha(row['audio']),textgrid_sha256=sha(row['textgrid'])))
+            duration=row['duration']))
     protocol=dict(version='phone-type-japanese-transfer-audit-v1',created_at=datetime.now(timezone.utc).isoformat(),
-        checkpoint=str(checkpoint),checkpoint_sha256=sha(checkpoint),checkpoint_epoch=5,side='student',
-        source_manifest=str(manifest),source_manifest_sha256=sha(manifest),selected_recordings=len(selected),
+        checkpoint=str(checkpoint),checkpoint_epoch=5,side='student',
+        source_manifest=str(manifest),selected_recordings=len(selected),
         selection='One deterministic SHA256-ranked slice per source recording-group; 64 source groups; no metric-based selection.',
         label_source='Existing Japanese TIFA TextGrids, not manually checked phonetic ground truth.',
         core_metric='Known phoneme interiors, 10ms margin, argmax no rejection; includes Japanese N and cl.',

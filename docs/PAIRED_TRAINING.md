@@ -15,11 +15,11 @@ Set the pretrained base checkpoint, then start paired training:
     $env:AAFA_BASE_CHECKPOINT = (Resolve-Path './weights/aafa_jebf_base.pt').Path
     python -m training.train_real_pairs --data dataset/pairs --run-dir outputs/example --from-pretrained-base --epochs 6 --device cuda --save-every-steps 1000
 
-The command saves resumable state, the selected model, configuration, validation reports, and manifest hashes under the run directory. Use the same run directory and settings to resume:
+The command saves resumable state, the selected model, configuration, and validation reports under the run directory. Use the same run directory and settings to resume:
 
     python -m training.train_real_pairs --data dataset/pairs --run-dir outputs/example --resume --epochs 6 --device cuda --save-every-steps 1000
 
-Use a new run directory when changing the pair manifests, supervision, optimizer, or validation settings. The checkpoint configuration records the split identities, manifest hashes, label provenance, and validation protocol.
+Use a new run directory when changing the pair manifests, supervision, optimizer, or validation settings. The checkpoint configuration records the split identities, label provenance, and validation protocol.
 
 ## Phone-type and boundary supervision
 

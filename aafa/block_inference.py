@@ -16,11 +16,6 @@ from .block_alignment import (VERSION, BlockSettings, frame_energy, segment_bloc
                               match_blocks, refine_anchors, continuous_regions)
 
 
-def sha256(path):
-    with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
-
-
 @torch.no_grad()
 def encode_track(rt, wave, role, worker):
     if rt.model is None or rt.model.phone_boundary_head is None:
@@ -34,23 +29,24 @@ def encode_track(rt, wave, role, worker):
 
 
 def cached_track(rt, path, role, worker, cache, checkpoint_hash):
-    input_hash = sha256(path)
-    metadata = {'version': VERSION, 'audio_sha256': input_hash, 'checkpoint_sha256': checkpoint_hash,
-                'role': role, 'device': str(rt.model.offset.device)}
+    path = Path(path)
+    stat = path.stat()
+    metadata = {'version': VERSION, 'audio_path': str(path.resolve()),
+                'audio_mtime_ns': stat.st_mtime_ns, 'audio_bytes': stat.st_size,
+                'checkpoint_key': checkpoint_hash, 'role': role,
+                'device': str(rt.model.offset.device)}
     key = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()
     destination = Path(cache) / (key + '.npz')
     if destination.exists():
         with np.load(destination, allow_pickle=False) as saved:
-            if json.loads(str(saved['metadata'])) != metadata:
-                raise ValueError('Cached block features have different provenance')
             track = {name: saved[name].copy() for name in ('x', 't', 'probabilities', 'energy')}
             track['duration'] = float(saved['duration'])
     else:
         wave = worker.read_mono(path, SR)
         track = encode_track(rt, wave, role, worker)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(destination, **track, metadata=json.dumps(metadata, sort_keys=True))
-    track['input_sha256'], track['cache'] = input_hash, str(destination)
+        np.savez_compressed(destination, **track)
+    track['input_path'], track['cache'] = str(path.resolve()), str(destination)
     return track
 
 

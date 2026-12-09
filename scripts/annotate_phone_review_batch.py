@@ -21,14 +21,11 @@ import soundfile as sf
 import textgrid
 import torch
 from aafa.inference_cli import runtime
+from aafa.checkpointing import without_hash_metadata
 from aafa.phone_types import CLASSES,phone_type
 
 SEED='aafa-phone-review-one-hour-20261207-v1'
 DEFAULT_SOURCE=Path(os.environ.get('AAFA_SLICED_AUDIO_DIR',ROOT/'dataset'/'sliced'))
-
-
-def sha(path):
-    with Path(path).open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 
 def write(path,value):
@@ -121,21 +118,19 @@ def prepare(out,source,hours):
         groups[relative.parts[0]].append(path)
     prior=ROOT/'outputs/phone_generalization_audit_v1_20261207/manifest.json'
     excluded={r['recording_group'] for r in read(prior)} if prior.exists() else set()
-    chosen=[];elapsed=0.;seen_audio=set();seen_source=set();rejected=[]
+    chosen=[];elapsed=0.;seen_source=set();rejected=[]
     for group in sorted(groups,key=rank):
         if group in excluded:continue
         metadata=source/'jsons'/(group+'.json')
         data=read(metadata) if metadata.exists() else {}
         original=data.get('source',{})
-        source_key=original.get('md5') or group
+        source_key=original.get('path') or group
         if source_key in seen_source:continue
         selected=None
         for file in sorted(groups[group],key=lambda p:rank(p.name)):
             try:
                 info=sf.info(file)
                 if not 1.<=info.duration<=20.:continue
-                digest=sha(file)
-                if digest in seen_audio:continue
                 stem=re.sub(r'_dur[0-9.]+s$','',file.stem)
                 reference=source.parent/'annotations'/group/(stem+'.TextGrid')
                 # Keep references only when their clock is compatible. A missing
@@ -148,15 +143,14 @@ def prepare(out,source,hours):
                 index=len(chosen)+1;identifier=f'{index:04d}_{rank(group+"/"+file.name)[:10]}'
                 chunk_match=re.search(r'_chunk([0-9]+)_off([0-9.]+)s',stem)
                 selected=dict(id=identifier,index=index,source_group=group,audio=str(file.resolve()),
-                    audio_sha256=digest,audio_frames=info.frames,sample_rate=info.samplerate,channels=info.channels,
+                    audio_frames=info.frames,sample_rate=info.samplerate,channels=info.channels,
                     duration=info.duration,original_recording=original,
                     source_metadata=str(metadata) if metadata.exists() else None,
-                    source_metadata_sha256=sha(metadata) if metadata.exists() else None,
                     original_offset_seconds=float(chunk_match.group(2)) if chunk_match else None,
-                    reference=str(reference) if reference else None,reference_sha256=sha(reference) if reference else None,
+                    reference=str(reference) if reference else None,
                     reference_problem=ref_error,
                     clip_basename=identifier+file.suffix.lower())
-                seen_source.add(source_key);seen_audio.add(digest)
+                seen_source.add(source_key)
                 break
             except Exception as error:rejected.append(dict(audio=str(file),error=repr(error)))
         if selected is not None:
@@ -166,8 +160,8 @@ def prepare(out,source,hours):
     write(sample_file,chosen)
     write(out/'selection.json',dict(seed=SEED,source=str(source),target_hours=hours,actual_seconds=elapsed,
         clips=len(chosen),source_groups=len({x['source_group'] for x in chosen}),
-        policy='SHA256-seeded group order and slice order, one slice per original source MD5/group; all eligible slices, no teacher-score screening; complete clips until target duration reached.',
-        excluded_previous_audit_groups=sorted(excluded),prior_audit_manifest_sha256=sha(prior) if prior.exists() else None,
+        policy='Seeded group order and slice order, one slice per original source path/group; all eligible slices, no teacher-score screening; complete clips until target duration reached.',
+        excluded_previous_audit_groups=sorted(excluded),
         with_reference=sum(x['reference'] is not None for x in chosen),candidates=len(listed),rejected_files=rejected,
         source_groups_are_not_verified_distinct_songs_or_singers=True))
     print('SELECTED '+json.dumps(dict(clips=len(chosen),seconds=elapsed,with_reference=sum(x['reference'] is not None for x in chosen))),flush=True)
@@ -230,12 +224,9 @@ def export_one(rt,row,out):
         w.writerows(zip(times,prob[:,0],prob[:,1],rms,review))
     metrics=measure(prob,times,phones)
     unknown=float(np.diff(edges)[np.char.startswith(review.astype(str),'unknown')].sum())
-    assert sha(audio)==row['audio_sha256']
-    if row['reference']:assert sha(row['reference'])==row['reference_sha256']
     record=dict(id=basename,duration=duration,source_group=row['source_group'],reference_available=phones is not None,
         audio='clips/'+destination.name,textgrid='clips/'+grid.name,scores_csv='clips/'+csv_path.name,
-        audio_sha256=row['audio_sha256'],
-        reference_sha256=row['reference_sha256'],interval_counts={k:len(v) for k,v in tiers.items()},
+        interval_counts={k:len(v) for k,v in tiers.items()},
         review_unknown_seconds=unknown,review_energy_floor=energy_floor,metrics=metrics,
         uncalibrated_score=True,human_confirmed=False)
     write(folder/(basename+'.result.json'),record)
@@ -286,7 +277,7 @@ def finish(out,rows):
         'human_review: blank for manual notes; no clip is pre-approved.\n'
         'SP/AP keep original teacher labels; no claim that these are manually verified silence/breath.\n'
         'Frame hop about20ms; boundaries placed at adjacent frame-center midpoints, no exact phone-boundary claim.\n'
-        'One source recording per group/MD5; groups do not establish independent song or singer identities.\n'
+        'One source recording per source path/group; groups do not establish independent song or singer identities.\n'
         'Do not use these predictions as TIFA training annotations. No model was trained by this run.\n',encoding='utf-8')
     report=out/'review.html'
     report.write_text(REVIEW_HTML.replace('__SUMMARY__',json.dumps(summary,ensure_ascii=False).replace('</','<\\/')),
@@ -336,15 +327,15 @@ def main():
     out=a.output.resolve();out.mkdir(exist_ok=True,parents=True)
     selected=prepare(out,a.source.resolve(),a.hours)
     checkpoint=ROOT/'outputs/run/best.pt'
-    config=dict(version='phone-one-hour-review-v1',checkpoint=str(checkpoint),checkpoint_sha256=sha(checkpoint),
+    config=dict(version='phone-one-hour-review-v1',checkpoint=str(checkpoint),
         epoch=5,side='student',classes=list(CLASSES),window_seconds=10.,window_step_seconds=8.,
         overlap_ownership='midpoint, count every frame once',main_prediction='raw conditional two-class argmax, no smoothing',
         review_layer='max probability<0.6 or channel RMS < max(1e-5, 1% percentile95 RMS): unknown; same rules for every clip',
         frame_boundary='adjacent frame center midpoint; no invented phonetic boundaries',
         reference='Existing TIFA phones, never input to inference; missing references remain unscored',
-        sampling_manifest_sha256=sha(out/'manifest.json'),no_training=True)
+        no_training=True)
     if (out/'protocol.json').exists():
-        saved=read(out/'protocol.json');saved.pop('code_sha256',None)
+        saved=without_hash_metadata(read(out/'protocol.json'))
         assert saved==config,'Resume configuration changed'
     else:write(out/'protocol.json',config)
     started=time.perf_counter();write(out/'progress.json',dict(status='running',completed=0,total=len(selected)))
@@ -355,8 +346,6 @@ def main():
         result=out/'clips'/(row['id']+'.result.json')
         if result.exists():
             item=read(result)
-            if item.get('audio_sha256')!=row['audio_sha256']:
-                raise ValueError(f"Existing review result has a different source audio: {row['id']}")
         else:item=export_one(rt,row,out)
         rows.append(item)
         if (index+1)%10==0 or index+1==len(selected):

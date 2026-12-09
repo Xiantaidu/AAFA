@@ -4,11 +4,11 @@ AAFA contains its own model, training, inference, and audio-processing code. It 
 
 ## Model weights
 
-The ContentVec checkpoint is downloaded and SHA-256 checked by:
+The ContentVec checkpoint is downloaded by:
 
     python -m aafa weights
 
-Training and model inference also require a compatible pretrained JEBF checkpoint. Place it at weights/aafa_jebf_base.pt or set AAFA_BASE_CHECKPOINT to its local path. Keep both checkpoints out of Git. New training configurations record the selected base checkpoint path and hash.
+Training and model inference also require a compatible pretrained JEBF checkpoint. Place it at weights/aafa_jebf_base.pt or set AAFA_BASE_CHECKPOINT to its local path. Keep both checkpoints out of Git. New training configurations record the selected base checkpoint path.
 
 ## Pair data
 

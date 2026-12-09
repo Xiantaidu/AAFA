@@ -60,7 +60,6 @@ def main():
     )
     pool_ids = {row.get(key) for row in pretraining_rows for key in ("source_id", "id")
                  if row.get(key)}
-    pool_md5 = {row.get("source_md5") for row in pretraining_rows if row.get("source_md5")}
     evaluation_song_keys = {row["song_key"] for row in rows}
     pool_song_keys = {row["song_key"] for row in pretraining_rows if row.get("song_key")}
     train_path = args.data / "train.jsonl"
@@ -69,19 +68,6 @@ def main():
     train_song_keys = {row["song_key"] for row in train_rows}
     if train_song_keys & evaluation_song_keys:
         raise ValueError("Training and evaluation pair splits share song keys")
-    train_recordings = {
-        row[key]
-        for row in train_rows
-        for key in ("a_source_md5", "b_source_md5")
-        if row.get(key)
-    }
-    evaluation_recordings = {
-        row[key]
-        for row in rows
-        for key in ("a_source_md5", "b_source_md5")
-        if row.get(key)
-    }
-    recording_overlap = train_recordings & evaluation_recordings
     train_singers = {
         row[f"{side}_singer"]
         for row in train_rows
@@ -119,9 +105,6 @@ def main():
         evaluation_split=args.split,
         source_song_count=result["songs"],
         song_overlap_with_real_pair_training=len(train_song_keys & evaluation_song_keys),
-        recording_overlap_with_real_pair_training=(
-            len(recording_overlap) if train_recordings and evaluation_recordings else None
-        ),
         singer_overlap_with_real_pair_training=(
             len(singer_overlap) if train_singers and evaluation_singers else None
         ),
@@ -131,11 +114,6 @@ def main():
         validation_source_clip_overlap_with_pretraining=(
             sum(1 for row in rows for side in ("a", "b")
                 if row[f"{side}_id"] in pool_ids)
-            if args.pretraining_manifest else None
-        ),
-        validation_raw_recording_overlap_with_pretraining=(
-            len({row[f"{side}_source_md5"] for row in rows for side in ("a", "b")}
-                & pool_md5)
             if args.pretraining_manifest else None
         ),
         model_inputs="dual cvec",

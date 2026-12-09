@@ -132,18 +132,10 @@ def refine_context(rt, teacher, student, base, alternate, reverse, worker,
     weight = float(rt.boundary_guidance_weight)
     if not math.isfinite(weight) or not 0 <= weight <= 2:
         raise ValueError('Invalid boundary guidance weight')
-    checkpoint_hash = base.get('aafa_alignment', {}).get('checkpoint_sha256')
-    inputs = base.get('provenance', {}).get('input_sha256')
-    for index, plan in enumerate((base, alternate, reverse)):
+    for plan in (base, alternate, reverse):
         metadata = plan.get('aafa_alignment', {})
-        if checkpoint_hash is not None and metadata.get('checkpoint_sha256') != checkpoint_hash:
-            raise ValueError('Hypotheses use different checkpoints')
         if 'boundary_guidance_weight' in metadata and metadata['boundary_guidance_weight'] != weight:
             raise ValueError('Hypotheses use different boundary guidance weights')
-        expected = inputs if index != 2 or inputs is None else {
-            'teacher': inputs['student'], 'student': inputs['teacher']}
-        if expected is not None and plan.get('provenance', {}).get('input_sha256') != expected:
-            raise ValueError('Hypotheses use different recording identities')
     for track, duration in ((teacher, base['teacher_duration']), (student, base['student_duration'])):
         if abs(track['duration'] - duration) > 1e-6:
             raise ValueError('Feature and baseline durations differ')

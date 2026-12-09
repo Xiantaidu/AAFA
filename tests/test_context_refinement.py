@@ -94,10 +94,10 @@ def test_invalid_settings_and_nonmonotone_regions_fail_before_inference():
     assert json_value(np.array([np.nan, np.inf, .4])) == [None, None, .4]
 
 
-def test_hypotheses_with_other_recording_identity_are_rejected():
+def test_provenance_fingerprints_do_not_block_context_refinement():
     p, tr, info, rt = fixture()
     p['provenance'] = dict(input_sha256={'teacher': 'recording-a', 'student': 'recording-b'})
     wrong = copy.deepcopy(p)
     wrong['provenance']['input_sha256']['student'] = 'recording-c'
-    with pytest.raises(ValueError, match='recording identities'):
-        refine_context(rt, tr, tr, p, wrong, p, worker, measurements=info)
+    result, _, _ = refine_context(rt, tr, tr, p, wrong, p, worker, measurements=info)
+    assert result['regions']

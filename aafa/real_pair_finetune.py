@@ -18,7 +18,7 @@ import torch
 from tqdm import tqdm
 
 from .augmentation import student_augment
-from .checkpointing import checkpoint
+from .checkpointing import checkpoint, without_hash_metadata
 from .dataset import OUT, ROOT, dump, records
 from .features import SR, read
 from .muon_optimizer import MuonWithAdamW
@@ -107,14 +107,7 @@ def load_annotation_provenance(data):
     provenance = summary.get("annotation_provenance")
     if provenance is None:
         return None
-    for split, expected in summary.get("manifest_sha256", {}).items():
-        if split not in ("train", "valid", "test"):
-            raise ValueError(f"Unexpected provenance split: {split}")
-        with (Path(data) / (split + ".jsonl")).open("rb") as stream:
-            actual = hashlib.file_digest(stream, "sha256").hexdigest()
-        if actual != expected:
-            raise ValueError(f"Annotation provenance manifest hash mismatch: {split}")
-    return provenance
+    return {**provenance, "manifest_sha256": summary.get("manifest_sha256", {})}
 
 
 def checkpoint_selection_score(hit50, coverage, minimum_hit50=DEFAULT_MINIMUM_HIT50):
@@ -184,22 +177,20 @@ def _split_muon_parameters(named_parameters):
 
 
 def resume_config_matches(saved_config, current_config):
-    saved = dict(saved_config)
-    current = dict(current_config)
+    saved = without_hash_metadata(saved_config)
+    current = without_hash_metadata(current_config)
     # Older mixed-dataset runs stored an unused external-tool path even though
     # they selected checkpoints with the same paired-clip validator. Migrate only
     # that known protocol; old full-song worker runs must start a new run.
     legacy_paired_validation = (
         saved.get("validation_protocol") is None
-        and saved.get("copyvocal_sliding_worker_sha256") is None
         and saved.get("validation_data") == saved.get("training_data")
     )
     if legacy_paired_validation and current.get("validation_protocol") == "aafa_paired_clips_v1":
         saved.pop("copyvocal_root", None)
-        saved.pop("copyvocal_sliding_worker_sha256", None)
         current.pop("validation_protocol", None)
     # Epochs is the total target, so it may increase when extending a run.
-    for key in ("epochs", "window_training_sha256"):
+    for key in ("epochs",):
         saved.pop(key, None)
         current.pop(key, None)
     # Adding a new boundary head is a safe one-way resume upgrade: its weights
@@ -880,11 +871,7 @@ def assert_pair_splits_disjoint(train_rows, valid_rows):
     if train_songs & valid_songs:
         raise ValueError("Training and validation pair splits share song keys")
 
-    recording_keys = tuple(
-        f"{side}_{digest}"
-        for side in ("a", "b")
-        for digest in ("sha256", "source_md5")
-    )
+    recording_keys = tuple(f"{side}_id" for side in ("a", "b"))
     train_recordings = {
         row[key]
         for row in train_rows
@@ -913,10 +900,6 @@ def train(args):
     real_train = select_real_pairs(train_rows, args.max_real_pairs)
     train_songs = {row["song_key"] for row in real_train}
     real_valid = [row for row in real_valid if row["song_key"] not in train_songs]
-    validation_bytes = validation_manifest.read_bytes()
-    manifest_hash = hashlib.sha256(
-        (data / "train.jsonl").read_bytes() + validation_bytes
-    ).hexdigest()
     if args.epochs < 1 or args.save_every_steps < 1 or not 0 <= args.workers <= 6:
         raise ValueError(
             "epochs/save interval must be positive and workers must be 0..6"
@@ -1063,7 +1046,6 @@ def train(args):
         )
     config = {
         "version": VERSION,
-        "pair_manifest_sha256": manifest_hash,
         "training_data": str(data),
         "validation_data": str(data),
         "validation_protocol": "aafa_paired_clips_v1",
@@ -1168,12 +1150,10 @@ def train(args):
             },
         )
     elif args.from_pretrained_base:
-        # EditModel's constructor has already strictly loaded the configured AAFA
-        # JEBF base checkpoint; record its identity for reproducible resumes.
+        # Record the configured AAFA JEBF base checkpoint path.
         source = Path(model.base.base_checkpoint)
         initializer = {
             "path": str(source),
-            "sha256": model.base.base_checkpoint_sha256,
             "source": "pretrained JEBF weights",
         }
         dump(run_dir / "config.json", {**config, "initializer": initializer})
@@ -1190,7 +1170,6 @@ def train(args):
         )
         initializer = {
             "path": str(args.init_checkpoint.resolve()),
-            "sha256": hashlib.sha256(initial_blob).hexdigest(),
             "source_epoch": initial_state.get("epoch"),
             "reset_boundary_head": args.reset_boundary_head,
         }

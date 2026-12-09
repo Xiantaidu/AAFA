@@ -13,7 +13,6 @@ for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ[name] = "2"
 
 import argparse  # noqa: E402
-import hashlib  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import torch  # noqa: E402
@@ -64,7 +63,6 @@ def main():
                 for edge in ("onset", "offset")}
     report.update({
         "checkpoint": str(args.checkpoint.resolve()),
-        "checkpoint_sha256": hashlib.sha256(args.checkpoint.read_bytes()).hexdigest(),
         "epoch": state.get("epoch"), "validation_data": str(args.data.resolve()),
         "best_shared_threshold": best["threshold"],
         "best_shared_combined": best["combined"],

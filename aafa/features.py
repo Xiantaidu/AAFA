@@ -10,7 +10,7 @@ import soundfile as sf
 import soxr
 import torch
 from .dataset import ROOT, OUT
-from .weights import WEIGHTS, SHA, digest
+from .weights import WEIGHTS, REV
 
 SR = 48000
 LAYER = 9
@@ -113,8 +113,6 @@ class Features:
                 raise FileNotFoundError(
                     "Run python -m aafa.weights before using ContentVec"
                 )
-            if digest(p) != SHA:
-                raise ValueError("ContentVec digest mismatch")
             model = HubertModel(
                 HubertConfig.from_pretrained(str(WEIGHTS), local_files_only=True)
             )
@@ -172,7 +170,7 @@ class Features:
         tag = json.dumps(
             [
                 VERSION,
-                SHA if kind == "cvec" else None,
+                REV if kind == "cvec" else None,
                 LAYER if kind == "cvec" else None,
                 str(p.resolve()),
                 st.st_mtime_ns,

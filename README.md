@@ -43,7 +43,7 @@ See [local dependencies](docs/LOCAL_DEPENDENCIES.md) for weight setup.
 
 ## Prepare data
 
-Create a local pair package with song-disjoint train.jsonl and valid.jsonl manifests. Each record must identify the song and both recordings, point to local audio and timing annotations, and contain the supported pair targets required by the trainer. Preserve source identities, annotation provenance, audio hashes, and the split policy. See [dataset preparation](docs/DATASET_PREPARATION.md) for the package layout and checks.
+Create a local pair package with song-disjoint train.jsonl and valid.jsonl manifests. Each record must identify the song and both recordings, point to local audio and timing annotations, and contain the supported pair targets required by the trainer. Preserve source identities, annotation provenance, and the split policy. See [dataset preparation](docs/DATASET_PREPARATION.md) for the package layout and checks.
 
 ## Train
 

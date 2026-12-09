@@ -3,7 +3,6 @@
 import random
 import os
 from pathlib import Path
-import hashlib
 import numpy as np
 import torch
 from torch import nn
@@ -49,10 +48,6 @@ class Adapter(nn.Module):
                 raise
             p = None
         self.base_checkpoint = str(p) if p is not None else None
-        self.base_checkpoint_sha256 = None
-        if p is not None:
-            with p.open("rb") as stream:
-                self.base_checkpoint_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
         self.dim = 256
         out = self.dim + 256
         if p is None:
@@ -222,7 +217,6 @@ def train(fs, epochs=1, max_real=None):
             "mean_losses": history,
             "trainable": sum(p.numel() for p in net.parameters() if p.requires_grad),
             "teacher": "tifa_output/phone_times",
-            "base_checkpoint_sha256": net.base_checkpoint_sha256,
             "synthetic": "known piecewise warp",
             "songs": sorted({r["song"] for r in rows}),
         },

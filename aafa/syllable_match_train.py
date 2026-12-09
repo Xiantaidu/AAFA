@@ -16,6 +16,7 @@ from torch.nn import functional as F
 from tqdm import tqdm
 
 from .augmentation import student_augment
+from .checkpointing import without_hash_metadata
 from .dataset import records
 from .features import SR, read
 from .phone_types import phone_type
@@ -237,11 +238,6 @@ def evaluate(model, validation):
     return metrics
 
 
-def sha256(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def save(path, state):
     temporary = path.with_suffix(".tmp")
     torch.save(state, temporary)
@@ -260,10 +256,7 @@ def train(args):
               "seed": args.seed, "learning_rate": args.learning_rate,
               "dev_pairs_per_song": args.dev_pairs_per_song,
               "rejoin_weight": args.rejoin_weight,
-              "base_checkpoint": str(args.init_checkpoint.resolve()),
-              "base_sha256": sha256(args.init_checkpoint),
-              "train_manifest_sha256": sha256(train_manifest),
-              "dev_manifest_sha256": sha256(dev_manifest)}
+              "base_checkpoint": str(args.init_checkpoint.resolve())}
     args.run_dir.mkdir(parents=True, exist_ok=True)
     last_path = args.run_dir / "last.pt"
     upgrading = False
@@ -274,7 +267,7 @@ def train(args):
         upgrading = "training_protocol" not in previous_config
         if upgrading:
             previous_config["training_protocol"] = TRAINING_PROTOCOL
-        if previous_config != config:
+        if without_hash_metadata(previous_config) != without_hash_metadata(config):
             raise ValueError("Resume requires the same inputs and training settings")
     elif any(args.run_dir.iterdir()):
         raise FileExistsError("Run directory is not empty. Use --resume or a new run directory.")

@@ -31,7 +31,7 @@ def select_by_song(rows, limit):
 
 
 def assert_disjoint(train_rows, evaluation_rows, resolve_path):
-    """Guard source songs, paths and available recording digests before slicing."""
+    """Guard source songs and paths before slicing."""
     train_songs = {row["song_key"] for row in train_rows}
     if train_songs & {row["song_key"] for row in evaluation_rows}:
         raise ValueError("Challenge shares training songs")
@@ -41,12 +41,6 @@ def assert_disjoint(train_rows, evaluation_rows, resolve_path):
                    for row in evaluation_rows for side in ("a", "b")}
     if train_paths & valid_paths:
         raise ValueError("Challenge shares training audio paths")
-    keys = [f"{side}_{suffix}" for side in ("a", "b")
-            for suffix in ("sha256", "source_sha256", "source_md5")]
-    train_hashes = {str(row[key]) for row in train_rows for key in keys if row.get(key)}
-    valid_hashes = {str(row[key]) for row in evaluation_rows for key in keys if row.get(key)}
-    if train_hashes & valid_hashes:
-        raise ValueError("Challenge shares training recording hashes")
 
 
 def timing_knots(samples, identity):

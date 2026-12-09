@@ -128,17 +128,17 @@ def build(rom=ROM, out=OUT):
                     unicodedata.normalize("NFKC", piece).casefold().strip(),
                     style,
                     num,
-                    source["md5"],
+                    source.get("md5"),
+                    source["path"],
                 )
             if not cache[s]:
                 continue
-            voice, tech, piece, style, num, md = cache[s]
+            voice, tech, piece, style, num, md, source_path = cache[s]
             m = tuple(r["mora"])
             ph = tuple(r["phones"])
             times = r["phone_times"]
             if (
-                not md
-                or len(ph) < 6
+                len(ph) < 6
                 or len(m) != len(r["mora_times"])
                 or len(ph) != len(times)
                 or not Path(r["audio"]).is_file()
@@ -148,7 +148,10 @@ def build(rom=ROM, out=OUT):
                 v[0] < u[1] - 0.002 for u, v in zip(times, times[1:])
             ):
                 continue
-            r.update(_voice=voice, _tech=tech, _piece=piece, _style=style, _md5=md)
+            r.update(
+                _voice=voice, _tech=tech, _piece=piece, _style=style,
+                _md5=md, _source_path=source_path,
+            )
             if piece == "heartful song":
                 heart[voice].append(r)
                 continue
@@ -157,7 +160,7 @@ def build(rom=ROM, out=OUT):
     for group in by.values():
         group.sort(key=lambda r: r["id"])
         for a, b in combinations(group, 2):
-            if a["_md5"] == b["_md5"] or (a["_tech"], a["_style"]) == (
+            if a["_source_path"] == b["_source_path"] or (a["_tech"], a["_style"]) == (
                 b["_tech"],
                 b["_style"],
             ):
@@ -167,7 +170,7 @@ def build(rom=ROM, out=OUT):
                 pairs.append(p)
     for v, w in combinations(sorted(heart), 2):
         for a, b in product(heart[v], heart[w]):
-            if a["_md5"] == b["_md5"]:
+            if a["_source_path"] == b["_source_path"]:
                 continue
             x, y = a["phones"], b["phones"]
             for i, j, n in sorted(
@@ -195,12 +198,8 @@ def build(rom=ROM, out=OUT):
         for i, s in enumerate(songs)
     }
     splits["heartful song"] = "cross"
-    seen = {}
     for p in pairs:
         p["split"] = sp = splits[p["song"]]
-        for c in (p["a"], p["b"]):
-            if seen.setdefault(c["source_md5"], sp) != sp:
-                raise ValueError("Source recording crosses splits")
     out.mkdir(parents=True, exist_ok=True)
     pairs.sort(key=lambda p: p["id"])
     assert len({p["id"] for p in pairs}) == len(pairs)

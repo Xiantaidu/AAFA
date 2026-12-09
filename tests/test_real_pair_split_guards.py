@@ -12,8 +12,8 @@ def pair(song, singer_a, singer_b, recording_a, recording_b):
         "song_key": song,
         "a_singer": singer_a,
         "b_singer": singer_b,
-        "a_source_md5": recording_a,
-        "b_source_md5": recording_b,
+        "a_id": recording_a,
+        "b_id": recording_b,
     }
 
 

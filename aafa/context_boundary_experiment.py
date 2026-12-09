@@ -3,7 +3,6 @@
 import argparse
 from collections import Counter, defaultdict
 from copy import deepcopy
-import hashlib
 import json
 from pathlib import Path
 import random
@@ -16,7 +15,7 @@ from .alignment_challenge import (
     anchors, assert_disjoint, error_summary, make_case, rejection_points, select_by_song,
 )
 from .boundary_training import combined_boundary_metrics
-from .checkpointing import checkpoint
+from .checkpointing import checkpoint, without_hash_metadata
 from .dataset import dump, records
 from .phone_types import (
     BOUNDARY_TARGET_VERSION, PhoneBoundaryHead, boundary_event_metrics,
@@ -29,11 +28,6 @@ from .partial_audio import decode
 
 VERSION = "paired-boundary-context-v1"
 SOURCES = ("projection", "backbone")
-
-
-def sha256(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def prepare(args, state):
@@ -82,14 +76,14 @@ def prepare(args, state):
                 if case is not None:
                     cases[split].append(case)
     provenance = {
-        "version": VERSION, "initializer_sha256": sha256(args.init_checkpoint),
-        "source_manifests": {str(path.resolve()): sha256(path) for path in (
+        "version": VERSION,
+        "source_manifests": [str(path.resolve()) for path in (
             args.data / "train.jsonl", args.data / "valid.jsonl", args.test_manifest, args.real_manifest,
-        )},
+        )],
         "reference": {"dev": "supplied timing labels with known waveform transforms",
                       "test": "held-out songs with known waveform transforms",
                       "real": "independent paired performances with machine-generated labels"},
-        "split_guard": "song keys, source paths, available audio hashes and initializer song keys",
+        "split_guard": "song keys, source paths and initializer song keys",
         "pretraining_scope": "Does not establish absence from upstream feature-model pretraining",
         "training_sampling": "song-stratified; alternating clean / exact resampling; same for both heads",
         "boundary_score_scope": "per ordered pair, side and edge; conditional on the other audio",
@@ -289,8 +283,7 @@ def main():
         cases, provenance = manifest["cases"], manifest["provenance"]
     else:
         cases, provenance = prepare(args, initial)
-    config = {"version": VERSION, "initializer_sha256": sha256(args.init_checkpoint),
-              "manifest_sha256": sha256(args.run_dir / "data/manifest.json"),
+    config = {"version": VERSION,
               "learning_rate": args.learning_rate, "guidance_weight": args.guidance_weight,
               "seed": args.seed, "train_pairs": args.train_pairs, "dev_pairs": args.dev_pairs,
               "test_pairs": args.test_pairs,
@@ -309,7 +302,7 @@ def main():
     best = {source: -1. for source in SOURCES}
     if args.resume:
         saved = torch.load(args.run_dir / "last.pt", map_location="cpu", weights_only=True)
-        if saved["config"] != config:
+        if without_hash_metadata(saved["config"]) != without_hash_metadata(config):
             raise ValueError("Context experiment schedule or data differ from checkpoint")
         for source in SOURCES:
             heads[source].load_state_dict(saved["heads"][source])

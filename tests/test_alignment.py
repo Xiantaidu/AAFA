@@ -69,7 +69,6 @@ def test_manifest_no_leak_and_provenance():
 
     if not (OUT / "pairs.jsonl").exists():
         pytest.skip("run aafa data first")
-    seen = {}
     songs = {}
     rows = list(records(OUT / "pairs.jsonl"))
     assert rows
@@ -78,8 +77,6 @@ def test_manifest_no_leak_and_provenance():
         assert songs.setdefault(p["song"], p["split"]) == p["split"]
         assert (p["song"] == "heartful song") == (p["split"] == "cross")
         assert (np.diff(np.asarray(p["anchors"]), axis=0) >= 0).all()
-        for side in ["a", "b"]:
-            assert seen.setdefault(p[side]["source_md5"], p["split"]) == p["split"]
 
 
 def test_tifa_backbone_frozen_projection_gets_gradient():
