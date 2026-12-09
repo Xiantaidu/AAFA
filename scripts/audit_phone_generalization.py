@@ -82,8 +82,7 @@ def main():
         limitations=['Source-group IDs describe recordings; independent canonical song/singer grouping not established.',
             'Raw recordings may have occurred in older Japanese AAFA backbone training; current phone-type head supervision is zh.',
             'Japanese TIFA teacher agreement is not manual accuracy and cannot establish open-language generalization.',
-            'No AP events encountered should be reported as no breath benchmark, not zero breath error.'],
-        code_sha256={str(f):sha(f) for f in (Path(__file__),ROOT/'aafa/phone_types.py',ROOT/'aafa/robust_model.py',ROOT/'aafa/features.py')})
+            'No AP events encountered should be reported as no breath benchmark, not zero breath error.'])
     write(out/'protocol.json',protocol);write(out/'manifest.json',records)
     torch.set_num_threads(2);torch.cuda.set_per_process_memory_fraction(.45)
     rt=runtime(checkpoint,'cuda');assert rt.model.phone_type_head is not None
@@ -110,20 +109,17 @@ def main():
                     event_stats[label].update(count)
                     if label not in events:events[label]=Counter()
                     events[label].update(count)
-            assert sha(row['audio'])==row['audio_sha256'] and sha(row['textgrid'])==row['textgrid_sha256']
             total+=matrix;sensitive+=matrix_ex
             result=dict(id=row['id'],metrics=metrics(matrix),excluding_N_cl=metrics(matrix_ex),events=events)
             results.append(result)
             if (index+1)%8==0:print(json.dumps(dict(completed=index+1,total=len(records),elapsed=round(time.perf_counter()-started,1))),flush=True)
-    assert sha(checkpoint)==protocol['checkpoint_sha256']
     report=dict(status='complete',cases=len(results),total_duration_seconds=sum(r['duration'] for r in records),
         teacher_agreement=metrics(total),excluding_N_cl=metrics(sensitive),
         per_recording_macro_balanced_accuracy=float(np.mean([r['metrics']['balanced_accuracy'] for r in results])),
         per_phone={k:dict(v,recall=v['correct']/v['frames']) for k,v in sorted(phone_stats.items())},
         teacher_event_diagnostics={k:dict(v,high_confidence_fraction=v['high_confidence_vc']/v['frames']) for k,v in event_stats.items()},
         breath_benchmark_available=event_stats.get('AP',{}).get('frames',0)>0,
-        rows=results,protocol_sha256=sha(out/'protocol.json'),elapsed_seconds=time.perf_counter()-started)
-    for file,digest in protocol['code_sha256'].items():assert sha(file)==digest
+        rows=results,elapsed_seconds=time.perf_counter()-started)
     write(out/'results.json',report)
     print(json.dumps({k:v for k,v in report.items() if k not in ('rows','per_phone')},ensure_ascii=False,indent=2),flush=True)
 

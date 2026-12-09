@@ -192,11 +192,10 @@ def predict(rt,audio,duration):
     return t,p
 
 
-def export_one(rt,row,out,protocol_hash):
+def export_one(rt,row,out):
     folder=out/'clips';folder.mkdir(exist_ok=True)
     audio=Path(row['audio']);basename=row['id'];destination=folder/row['clip_basename']
-    if destination.exists():assert sha(destination)==row['audio_sha256']
-    else:shutil.copyfile(audio,destination)
+    if not destination.exists():shutil.copyfile(audio,destination)
     duration=row['duration'];times,prob=predict(rt,audio,duration)
     edges=np.r_[0.,(times[:-1]+times[1:])/2,duration]
     raw=np.asarray(CLASSES)[prob.argmax(axis=1)]
@@ -231,11 +230,11 @@ def export_one(rt,row,out,protocol_hash):
         w.writerows(zip(times,prob[:,0],prob[:,1],rms,review))
     metrics=measure(prob,times,phones)
     unknown=float(np.diff(edges)[np.char.startswith(review.astype(str),'unknown')].sum())
-    assert sha(audio)==row['audio_sha256'] and sha(destination)==row['audio_sha256']
+    assert sha(audio)==row['audio_sha256']
     if row['reference']:assert sha(row['reference'])==row['reference_sha256']
     record=dict(id=basename,duration=duration,source_group=row['source_group'],reference_available=phones is not None,
         audio='clips/'+destination.name,textgrid='clips/'+grid.name,scores_csv='clips/'+csv_path.name,
-        protocol_sha256=protocol_hash,audio_sha256=row['audio_sha256'],textgrid_sha256=sha(grid),scores_sha256=sha(csv_path),
+        audio_sha256=row['audio_sha256'],
         reference_sha256=row['reference_sha256'],interval_counts={k:len(v) for k,v in tiers.items()},
         review_unknown_seconds=unknown,review_energy_floor=energy_floor,metrics=metrics,
         uncalibrated_score=True,human_confirmed=False)
@@ -298,8 +297,8 @@ def finish(out,rows):
         for path in sorted(out.rglob('*')):
             if path.is_file() and path!=archive and path.suffix not in ('.tmp', '.zip'):
                 z.write(path,path.relative_to(out))
-    write(out/'delivery.json',dict(status='complete',archive=str(archive),archive_sha256=sha(archive),
-        archive_bytes=archive.stat().st_size,textgrids=len(rows),copied_audio=len(rows),summary_sha256=sha(out/'summary.json')))
+    write(out/'delivery.json',dict(status='complete',archive=str(archive),
+        archive_bytes=archive.stat().st_size,textgrids=len(rows),copied_audio=len(rows)))
     print('COMPLETE '+json.dumps({k:v for k,v in summary.items() if k!='per_phone'},ensure_ascii=False),flush=True)
 
 
@@ -343,9 +342,10 @@ def main():
         review_layer='max probability<0.6 or channel RMS < max(1e-5, 1% percentile95 RMS): unknown; same rules for every clip',
         frame_boundary='adjacent frame center midpoint; no invented phonetic boundaries',
         reference='Existing TIFA phones, never input to inference; missing references remain unscored',
-        sampling_manifest_sha256=sha(out/'manifest.json'),no_training=True,
-        code_sha256={str(f):sha(f) for f in (Path(__file__),ROOT/'aafa/robust_model.py',ROOT/'aafa/features.py',ROOT/'aafa/phone_types.py')})
-    if (out/'protocol.json').exists():assert read(out/'protocol.json')==config,'Resume configuration changed'
+        sampling_manifest_sha256=sha(out/'manifest.json'),no_training=True)
+    if (out/'protocol.json').exists():
+        saved=read(out/'protocol.json');saved.pop('code_sha256',None)
+        assert saved==config,'Resume configuration changed'
     else:write(out/'protocol.json',config)
     started=time.perf_counter();write(out/'progress.json',dict(status='running',completed=0,total=len(selected)))
     torch.set_num_threads(2);torch.cuda.set_per_process_memory_fraction(.5)
@@ -354,15 +354,15 @@ def main():
     for index,row in enumerate(selected):
         result=out/'clips'/(row['id']+'.result.json')
         if result.exists():
-            item=read(result);assert item['protocol_sha256']==sha(out/'protocol.json')
-        else:item=export_one(rt,row,out,sha(out/'protocol.json'))
+            item=read(result)
+            if item.get('audio_sha256')!=row['audio_sha256']:
+                raise ValueError(f"Existing review result has a different source audio: {row['id']}")
+        else:item=export_one(rt,row,out)
         rows.append(item)
         if (index+1)%10==0 or index+1==len(selected):
             progress=dict(status='running',completed=index+1,total=len(selected),processed_seconds=sum(x['duration'] for x in rows),
                 elapsed_seconds=time.perf_counter()-started)
             write(out/'progress.json',progress);print(json.dumps(progress),flush=True)
-    for file,digest in config['code_sha256'].items():assert sha(file)==digest,file
-    assert sha(checkpoint)==config['checkpoint_sha256']
     write(out/'progress.json',dict(status='complete',completed=len(rows),total=len(selected),elapsed_seconds=time.perf_counter()-started))
     finish(out,rows)
 

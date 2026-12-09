@@ -14,4 +14,4 @@ Training and model inference also require a compatible pretrained JEBF checkpoin
 
 The source package does not include training audio, TextGrids, pair manifests, feature caches, checkpoints, or generated reports. Place local manifests and data under dataset/, checkpoints under weights/, and run artifacts under outputs/. These folders are ignored by Git.
 
-Optional preprocessing commands accept paths to user-supplied data. Install the matching extras with pip install -e ".[data,pinyin,reports]" when needed.
+Install optional Parquet-data and report-plot support with pip install -e ".[data,reports]" when needed.

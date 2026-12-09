@@ -16,7 +16,7 @@ from .alignment_challenge import (
     anchors, assert_disjoint, error_summary, make_case, rejection_points, select_by_song,
 )
 from .boundary_training import combined_boundary_metrics
-from .paired_train import checkpoint
+from .checkpointing import checkpoint
 from .dataset import dump, records
 from .phone_types import (
     BOUNDARY_TARGET_VERSION, PhoneBoundaryHead, boundary_event_metrics,

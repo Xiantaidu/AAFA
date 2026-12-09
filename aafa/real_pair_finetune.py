@@ -18,12 +18,10 @@ import torch
 from tqdm import tqdm
 
 from .augmentation import student_augment
-from .synthetic_data import BASE, POOL, SEED, schedule
-from .paired_train import checkpoint
+from .checkpointing import checkpoint
 from .dataset import OUT, ROOT, dump, records
 from .features import SR, read
 from .muon_optimizer import MuonWithAdamW
-from .replay import edit_schedule, prepare_example
 from .robust_model import EditModel, Runtime, training_loss
 from .boundary_training import (
     boundary_training_examples,
@@ -32,7 +30,6 @@ from .boundary_training import (
     freeze_for_boundary_training,
 )
 from .phone_types import BOUNDARY_TARGET_VERSION, LEGACY_BOUNDARY_TARGET_VERSION
-from .voiced_benchmark import benchmark, japanese
 from .window_training import (
     add_hard_negative_context,
     crop_pair_window,
@@ -41,6 +38,7 @@ from .window_training import (
 
 VERSION = "real-pair-window-finetune-v2"
 PAIR_DATA = ROOT / "dataset" / "pairs"
+DEFAULT_SEED = 2711
 DEFAULT_MINIMUM_HIT50 = 0.90
 PAUSE_PHONES = {"SP", "AP"}
 MUON_PARAMETER_NAMES = {
@@ -53,7 +51,7 @@ WINDOW_STEP_SECONDS = 8.0
 
 def _feature_path(value):
     path = Path(value)
-    return path if path.is_absolute() else BASE / path
+    return path if path.is_absolute() else ROOT / path
 
 
 def _resolve_manifest_paths(rows, root):
@@ -67,7 +65,7 @@ def _resolve_manifest_paths(rows, root):
             path = Path(value)
             if not path.is_absolute():
                 candidate = root / path
-                legacy = BASE / path
+                legacy = ROOT / path
                 row[key] = str((legacy if not candidate.exists() and legacy.exists()
                                 else candidate).resolve())
         for side, key in (("a", "teacher_textgrid_path"), ("b", "student_textgrid_path")):
@@ -116,7 +114,7 @@ def load_annotation_provenance(data):
             actual = hashlib.file_digest(stream, "sha256").hexdigest()
         if actual != expected:
             raise ValueError(f"Annotation provenance manifest hash mismatch: {split}")
-    return {**provenance, "dataset_summary_sha256": hashlib.sha256(summary_path.read_bytes()).hexdigest()}
+    return provenance
 
 
 def checkpoint_selection_score(hit50, coverage, minimum_hit50=DEFAULT_MINIMUM_HIT50):
@@ -851,13 +849,6 @@ def validate_phone_boundaries(
         "ignored_textgrid_labels": sorted(ignored_labels),
     }
 
-def make_synthetic_replay(epoch, seed, count):
-    rows = schedule(list(records(BASE / POOL)), epoch, seed)
-    planned = edit_schedule(rows, seed, epoch)
-    indices = np.linspace(0, len(rows) - 1, count, dtype=int)
-    return [(rows[i], planned) for i in indices]
-
-
 def select_real_pairs(rows, limit):
     rows = sorted(
         rows, key=lambda row: hashlib.sha256(f"{VERSION}:{row['id']}".encode()).digest()
@@ -974,7 +965,6 @@ def train(args):
     if args.boundary_only:
         if not source_model or args.from_pretrained_base or args.optimizer != "adamw":
             raise ValueError("--boundary-only requires --init-checkpoint or --resume and AdamW")
-        args.no_replay = True
     if args.reset_boundary_head and (args.resume or not args.init_checkpoint):
         raise ValueError("--reset-boundary-head requires a new run with --init-checkpoint")
     negative_index = {} if args.boundary_only else hard_negative_index(real_train)
@@ -1080,7 +1070,7 @@ def train(args):
         "epochs": args.epochs,
         "seed": args.seed,
         "real_pairs_per_epoch": len(real_train),
-        "synthetic_replay_per_epoch": 0 if args.no_replay else len(real_train),
+        "synthetic_replay_per_epoch": 0,
         "features": "dual-cvec",
         "learning_rate": args.learning_rate,
         **(
@@ -1095,10 +1085,6 @@ def train(args):
         "minimum_hit50": args.minimum_hit50,
         "audio_workers": args.workers,
         "max_real_pairs": args.max_real_pairs,
-        "window_training_sha256": hashlib.sha256(
-            Path(__file__).read_bytes()
-            + Path(__file__).with_name("window_training.py").read_bytes()
-        ).hexdigest(),
         "validation_window_seconds": args.window_seconds,
         "validation_window_step_seconds": args.window_step_seconds,
         "train_song_keys": sorted({row["song_key"] for row in real_train}),
@@ -1278,13 +1264,11 @@ def train(args):
         else:
             shuffled = real_train.copy()
             random.Random(f"real-pair:{args.seed}:{current_epoch}").shuffle(shuffled)
-            synthetic = [] if args.no_replay else make_synthetic_replay(current_epoch, args.seed, len(shuffled))
-            steps_per_pair = 1 if args.no_replay else 2
             model.eval()
             started = time.perf_counter()
             with tqdm(
-                total=steps_per_pair * len(shuffled),
-                initial=steps_per_pair * cursor,
+                total=len(shuffled),
+                initial=cursor,
                 desc=f"Real takes {current_epoch + 1}/{args.epochs}",
                 unit="pair",
                 ascii=True,
@@ -1301,7 +1285,6 @@ def train(args):
                     ),
                 )
                 for position, (row, prepared) in enumerate(prepared_pairs, start=cursor):
-                    step_before_pair = step
                     teacher, student = encode_real_pair(runtime, prepared)
                     label = prepared["label"]
                     optimizer.zero_grad(set_to_none=True)
@@ -1317,43 +1300,8 @@ def train(args):
                     counts.update(prepared["augmentation"])
                     bar.set_postfix(real=f"{real_loss.item():.2f}", refresh=False)
                     bar.update(1)
-
-                    if args.no_replay:
-                        if step % args.save_every_steps == 0:
-                            save(current_epoch, position + 1)
-                        continue
-                    synthetic_row, synthetic_plan = synthetic[position % len(synthetic)]
-                    sf_a, sf_b, labels, edit, kind, _ = prepare_example(
-                        runtime, synthetic_row, synthetic_plan, current_epoch, args.seed,
-                        phone_type_language=(
-                            args.phone_type_language
-                            if (args.phone_type_weight > 0 or args.phone_boundary_weight > 0)
-                            else None
-                        ),
-                    )
-                    optimizer.zero_grad(set_to_none=True)
-                    replay_loss = training_loss(model, sf_a, sf_b.cvec, None, labels, edit)
-                    if not torch.isfinite(replay_loss):
-                        raise ValueError(f"Nonfinite replay loss {synthetic_row['id']}")
-                    replay_loss.backward()
-                    torch.nn.utils.clip_grad_norm_(parameters, 1.0, error_if_nonfinite=True)
-                    optimizer.step()
-                    step += 1
-                    counts["synthetic_replay"] += 1
-                    counts["replay_" + kind] += 1
-                    bar.set_postfix(
-                        real=f"{real_loss.item():.2f}",
-                        replay=f"{replay_loss.item():.2f}",
-                        refresh=False,
-                    )
-                    bar.update(1)
-
-                    next_pair = position + 1
-                    if (
-                        step // args.save_every_steps
-                        > step_before_pair // args.save_every_steps
-                    ):
-                        save(current_epoch, next_pair)
+                    if step % args.save_every_steps == 0:
+                        save(current_epoch, position + 1)
         pair_validation = validate(runtime, real_valid)
         report = {
             "epoch": current_epoch + 1,
@@ -1361,12 +1309,7 @@ def train(args):
             "counts": dict(counts),
             "real_take_validation": pair_validation,
             "checkpoint_selection_validation": "aafa_paired_clips_v1",
-            "synthetic_mistake_validation": None if args.no_replay else benchmark(
-                runtime,
-                japanese("valid", 1),
-                progress=True,
-                description=f"Replay validation {current_epoch + 1}",
-            )["summary"],
+            "synthetic_mistake_validation": None,
             "phone_type_validation": (
                 validate_phone_types(
                     runtime,
@@ -1459,8 +1402,7 @@ def main():
     parser.add_argument("--from-pretrained-base", dest="from_pretrained_base",
                         action="store_true",
                         help="Initialize from the configured pretrained JEBF checkpoint; see AAFA_BASE_CHECKPOINT.")
-    parser.add_argument("--no-replay", action="store_true",
-                        help="Train and validate only on the supplied pair manifests.")
+    parser.add_argument("--no-replay", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--run-dir", type=Path, default=OUT / "aafa_real_take_ft")
     parser.add_argument("--epochs", type=int, default=6)
     parser.add_argument(
@@ -1515,7 +1457,7 @@ def main():
         help="save resumable training state every N optimizer steps (default: 10000)",
     )
     parser.add_argument("--save-every-pairs", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument(
         "--device",
@@ -1526,7 +1468,7 @@ def main():
     if args.save_every_steps is not None and args.save_every_pairs is not None:
         parser.error("use only one of --save-every-steps and --save-every-pairs")
     if args.save_every_pairs is not None:
-        args.save_every_steps = (1 if args.no_replay else 2) * args.save_every_pairs
+        args.save_every_steps = args.save_every_pairs
     elif args.save_every_steps is None:
         args.save_every_steps = 10_000
     torch.set_num_threads(2)

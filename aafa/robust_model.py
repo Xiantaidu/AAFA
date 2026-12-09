@@ -6,14 +6,13 @@ import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
-from .features import Features, LAYER
+from .features import Features, LAYER, feature
 from .paired_model import (
     VocalAdapter,
     FORMAT as BASE_FORMAT,
     correspondence,
     supervision_loss,
 )
-from .synthetic_validation import feature
 from .partial_audio import DEFAULT, pair_channels, decode
 
 FORMAT = "aafa-voiced-edit-v1"  # original hybrid checkpoint

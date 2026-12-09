@@ -27,9 +27,9 @@ Use Python 3.10 or newer. Install AAFA and the test dependencies with:
 
     python -m pip install -e ".[test]"
 
-Optional extras are available for Parquet data, pinyin MIDI generation, and report plots:
+Optional extras are available for Parquet data and report plots:
 
-    python -m pip install -e ".[data,pinyin,reports]"
+    python -m pip install -e ".[data,reports]"
 
 The model needs ContentVec weights and a compatible pretrained JEBF checkpoint. Fetch the ContentVec weights with:
 
@@ -49,11 +49,11 @@ Create a local pair package with song-disjoint train.jsonl and valid.jsonl manif
 
 Start a run from the pretrained base:
 
-    python -m training.train_real_pairs --data dataset/pairs --run-dir outputs/example --from-pretrained-base --no-replay --epochs 6 --device cuda --save-every-steps 1000
+    python -m training.train_real_pairs --data dataset/pairs --run-dir outputs/example --from-pretrained-base --epochs 6 --device cuda --save-every-steps 1000
 
 Resume an interrupted run with the same data and settings:
 
-    python -m training.train_real_pairs --data dataset/pairs --run-dir outputs/example --resume --no-replay --epochs 6 --device cuda --save-every-steps 1000
+    python -m training.train_real_pairs --data dataset/pairs --run-dir outputs/example --resume --epochs 6 --device cuda --save-every-steps 1000
 
 For options and boundary-head training, see [paired training](docs/PAIRED_TRAINING.md) and [phone-boundary training](docs/BOUNDARY_TRAINING.md).
 
@@ -73,4 +73,4 @@ The paired validator compares predictions with the supplied held-out timing labe
 
 ## License
 
-AAFA is distributed under the Apache License 2.0; see [LICENSE](LICENSE). The vendored JEBF-compatible components and pinyin inventory retain their MIT attribution in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+AAFA is distributed under the Apache License 2.0; see [LICENSE](LICENSE). The vendored JEBF-compatible components retain their MIT attribution in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

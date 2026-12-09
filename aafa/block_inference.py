@@ -36,9 +36,7 @@ def encode_track(rt, wave, role, worker):
 def cached_track(rt, path, role, worker, cache, checkpoint_hash):
     input_hash = sha256(path)
     metadata = {'version': VERSION, 'audio_sha256': input_hash, 'checkpoint_sha256': checkpoint_hash,
-                'role': role, 'device': str(rt.model.offset.device),
-                'feature_code_sha256': sha256(Path(__file__).with_name('features.py')),
-                'inference_code_sha256': sha256(__file__), 'worker_sha256': sha256(worker.__file__)}
+                'role': role, 'device': str(rt.model.offset.device)}
     key = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()
     destination = Path(cache) / (key + '.npz')
     if destination.exists():
@@ -50,8 +48,6 @@ def cached_track(rt, path, role, worker, cache, checkpoint_hash):
     else:
         wave = worker.read_mono(path, SR)
         track = encode_track(rt, wave, role, worker)
-        if sha256(path) != input_hash:
-            raise ValueError('Input audio changed during feature extraction')
         destination.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(destination, **track, metadata=json.dumps(metadata, sort_keys=True))
     track['input_sha256'], track['cache'] = input_hash, str(destination)

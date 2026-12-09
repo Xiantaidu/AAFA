@@ -42,6 +42,17 @@ def extent(w):
     return (active[0] / 100, min(len(w) / SR, (active[-1] + 1) / 100))
 
 
+def feature(fs, waveform, kind):
+    """Extract one waveform feature using the checkpoint's saved precision convention."""
+    x, times = fs.extract(waveform, kind)
+    return Feat(
+        x.astype("float16").astype("float32"),
+        times,
+        len(waveform) / SR,
+        extent(waveform),
+    )
+
+
 def transform(w, variant):
     if variant == "orig":
         return w, None
