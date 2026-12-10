@@ -94,10 +94,8 @@ def test_invalid_settings_and_nonmonotone_regions_fail_before_inference():
     assert json_value(np.array([np.nan, np.inf, .4])) == [None, None, .4]
 
 
-def test_provenance_fingerprints_do_not_block_context_refinement():
+def test_context_refinement_preserves_provenance_metadata():
     p, tr, info, rt = fixture()
     p['provenance'] = dict(input_sha256={'teacher': 'recording-a', 'student': 'recording-b'})
-    wrong = copy.deepcopy(p)
-    wrong['provenance']['input_sha256']['student'] = 'recording-c'
-    result, _, _ = refine_context(rt, tr, tr, p, wrong, p, worker, measurements=info)
-    assert result['regions']
+    result, _, _ = refine_context(rt, tr, tr, p, p, p, worker, measurements=info)
+    assert result['provenance'] == p['provenance']

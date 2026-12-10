@@ -6,7 +6,7 @@ AAFA trains from paired vocal clips that contain the same sung material. The mod
 
 The package directory must contain train.jsonl and valid.jsonl. Keep songs and source recordings disjoint across those splits. Each pair record needs stable pair and song identities, paths to both recordings, durations, supported phone intervals or pair targets, and the provenance required to reproduce the labels. Relative paths should be rooted in the supplied package; absolute paths are also accepted. Keep the audio and annotation files alongside the manifests or point to their local locations.
 
-See [dataset preparation](DATASET_PREPARATION.md) for an example directory layout and integrity checks.
+See [dataset preparation](DATASET_PREPARATION.md) for an example directory layout and the split requirements.
 
 ## Start a run
 
@@ -15,11 +15,11 @@ Set the pretrained base checkpoint, then start paired training:
     $env:AAFA_BASE_CHECKPOINT = (Resolve-Path './weights/aafa_jebf_base.pt').Path
     python -m training.train_real_pairs --data dataset/pairs --run-dir outputs/example --from-pretrained-base --epochs 6 --device cuda --save-every-steps 1000
 
-The command saves resumable state, the selected model, configuration, and validation reports under the run directory. Use the same run directory and settings to resume:
+The command saves resumable state, the selected model, configuration, and validation reports under the run directory. A resume compares the saved configuration with the current settings and stops when they differ, so use the same run directory and settings:
 
     python -m training.train_real_pairs --data dataset/pairs --run-dir outputs/example --resume --epochs 6 --device cuda --save-every-steps 1000
 
-Use a new run directory when changing the pair manifests, supervision, optimizer, or validation settings. The checkpoint configuration records the split identities, label provenance, and validation protocol.
+Use a new run directory when changing the pair manifests, supervision, optimizer, or validation settings. The checkpoint configuration records the split identities, label provenance, and the validation protocol.
 
 ## Phone-type and boundary supervision
 

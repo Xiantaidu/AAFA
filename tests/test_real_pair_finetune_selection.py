@@ -66,7 +66,6 @@ class RealPairCheckpointSelectionTests(unittest.TestCase):
             "training_data": "data",
             "validation_data": "data",
             "copyvocal_root": "old-local-path",
-            "copyvocal_sliding_worker_sha256": None,
             "learning_rate": 2e-5,
         }
         current = {
@@ -82,7 +81,6 @@ class RealPairCheckpointSelectionTests(unittest.TestCase):
             "training_data": "train-data",
             "validation_data": "external-dev-data",
             "copyvocal_root": "old-local-path",
-            "copyvocal_sliding_worker_sha256": "worker-hash",
             "learning_rate": 2e-5,
         }
         current = {
