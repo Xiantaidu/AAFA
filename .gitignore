@@ -8,6 +8,7 @@
 /.tools/
 /.cache/
 /docs/archive/
+/old/
 /scripts/report_four_ideas_feasibility.py
 /scripts/summarize_alignment_search.py
 /aafa/robust_cli.py
